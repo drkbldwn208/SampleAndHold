@@ -1,0 +1,15 @@
+# Reproducible build and simulation output.
+/build/
+/tmp/
+/pynq_overlays/latest/*.bit
+/pynq_overlays/latest/*.hwh
+
+# Vivado, Python, and Jupyter working files.
+*.log
+*.jou
+*.str
+*.zip
+.Xil/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
