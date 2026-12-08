@@ -12,6 +12,8 @@ module sample_and_hold #(
   input wire signed [GAIN_WIDTH-1:0] Kp,
   input wire signed [GAIN_WIDTH-1:0] Ki,
   input wire signed [DATA_WIDTH-1:0] setpoint,
+  input wire signed [DATA_WIDTH-1:0] dac_manual_setpoint,
+  input wire dac_manual_setpoint_en,
   output reg signed [DATA_WIDTH-1:0] data_out
 );
 
@@ -80,7 +82,7 @@ module sample_and_hold #(
 
       if (integrator_reset) begin
         integrator <= '0;
-      end else if (!hold_en && error_valid[2]) begin
+      end else if (!hold_en && error_valid[2] &&!dac_manual_setpoint_en) begin
         // Integral state is in DAC counts with 23 fractional bits.
         integrator_next = $signed(integrator) + $signed(integral_step_delayed);
         upper_limit = $signed(integral_max);
@@ -112,8 +114,11 @@ module sample_and_hold #(
       proportional_d3 <= proportional_d2;
 
       // Output calculation and clamping
+      if (dac_manual_setpoint_en) begin
+        out <= dac_manual_setpoint;
+      end else begin 
       out <= proportional_scaled + integral_scaled;
-
+      end
       if (out > DAC_MAX) begin
         delay[0] <= DAC_MAX;
       end else if (out < DAC_MIN) begin

@@ -8,6 +8,7 @@ cd "$project_root/build/rtl_sim"
 xvlog --sv "$project_root/src/sample_and_hold.sv" \
     "$project_root/tb/tb_sample_and_hold_rtl.sv" \
     "$project_root/tb/tb_sample_and_hold_laser.sv" \
+    "$project_root/tb/tb_manual_control.sv" \
     "$project_root/src/sample_and_hold_wrapper.v" \
     "$project_root/src/pmod_sync.v" \
     "$project_root/tb/tb_trigger_control.sv" \
@@ -17,7 +18,11 @@ xelab tb_sample_and_hold_rtl -s rtl_tests --timescale 1ns/1ps > elaborate_rtl.lo
 xelab tb_sample_and_hold_laser -s laser_tests --timescale 1ns/1ps > elaborate_laser.log 2>&1
 xelab tb_trigger_control -s trigger_tests --timescale 1ns/1ps > elaborate_trigger.log 2>&1
 xelab tb_gpio_input_mux -s gpio_mux_tests --timescale 1ns/1ps > elaborate_gpio_mux.log 2>&1
+xelab tb_manual_control -s manual_tests --timescale 1ns/1ps > elaborate_manual.log 2>&1
 status=0
+xsim manual_tests -runall > manual.log 2>&1 || status=1
+grep -E 'PASS:|FAIL:|Fatal:' manual.log || true
+grep -q '^PASS: MANUAL' manual.log || status=1
 xsim gpio_mux_tests -runall > gpio_mux.log 2>&1 || status=1
 grep -E 'PASS:|FAIL:|Fatal:' gpio_mux.log || true
 grep -q '^PASS: GPIO_MUX' gpio_mux.log || status=1

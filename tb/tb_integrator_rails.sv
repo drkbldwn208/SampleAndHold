@@ -8,7 +8,7 @@ module tb_integrator_rails;
   reg signed [13:0] data_in = 0, setpoint = 0;
   reg signed [15:0] Kp = 0, Ki = 0;
   wire signed [13:0] data_out;
-  sample_and_hold dut(.*);
+  sample_and_hold dut(.dac_manual_setpoint(14'sd0), .dac_manual_setpoint_en(1'b0), .*);
   longint expected_i = 0, step_1 = 0, step_2 = 0, expected_error = 0;
   longint dac_history[0:10];
   longint cycles_to_rail, cycle = 0, phase_cycle;

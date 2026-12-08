@@ -13,7 +13,8 @@ module tb_trigger_control;
   sample_and_hold_wrapper dut (
     .clk(clk), .rst_n(rst_n), .data_in(14'sd100), .setpoint(14'sd0),
     .hold_en(hold_en), .integrator_reset(1'b0),
-    .Kp(16'sd0), .Ki(16'sd32767), .data_out(data_out)
+    .Kp(16'sd0), .Ki(16'sd32767), .dac_manual_setpoint(14'sd0),
+        .dac_manual_setpoint_en(1'b0), .data_out(data_out)
   );
 
   task tick;

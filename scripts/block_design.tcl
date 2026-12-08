@@ -136,7 +136,7 @@ create_bd_design "system"
 
   # Create instance: ps7_0_axi_periph, and set properties
   set ps7_0_axi_periph [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 ps7_0_axi_periph ]
-  set_property CONFIG.NUM_MI {4} $ps7_0_axi_periph
+  set_property CONFIG.NUM_MI {5} $ps7_0_axi_periph
 
   # GPIO outputs and controller share clk_out1 (125 MHz): direct synchronous wiring.
   # Keep these on the same clock; the external E1 inputs need synchronization.
@@ -164,10 +164,17 @@ create_bd_design "system"
   set_property -dict [list CONFIG.C_GPIO_WIDTH {14} CONFIG.C_ALL_OUTPUTS {1} \
     CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO2_WIDTH {1} CONFIG.C_ALL_OUTPUTS_2 {1} \
     CONFIG.C_DOUT_DEFAULT {0x00000000} CONFIG.C_DOUT_DEFAULT_2 {0x00000000}] [get_bd_cells servo_setpoint]
+  create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 dac_manual_setpoint
+  set_property -dict [list CONFIG.C_GPIO_WIDTH {14} CONFIG.C_ALL_OUTPUTS {1} \
+    CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO2_WIDTH {1} CONFIG.C_ALL_OUTPUTS_2 {1} \
+    CONFIG.C_DOUT_DEFAULT {0x00000000} CONFIG.C_DOUT_DEFAULT_2 {0x00000000}] [get_bd_cells dac_manual_setpoint]
   connect_bd_net [get_bd_pins servo_gains/gpio_io_o] [get_bd_pins sample_and_hold_0/Kp]
   connect_bd_net [get_bd_pins servo_gains/gpio2_io_o] [get_bd_pins sample_and_hold_0/Ki]
   connect_bd_net [get_bd_pins servo_setpoint/gpio_io_o] [get_bd_pins sample_and_hold_0/setpoint]
   connect_bd_net [get_bd_pins servo_setpoint/gpio2_io_o] [get_bd_pins sample_and_hold_0/integrator_reset]
+  connect_bd_net [get_bd_pins dac_manual_setpoint/gpio_io_o] [get_bd_pins sample_and_hold_0/dac_manual_setpoint]
+  connect_bd_net [get_bd_pins dac_manual_setpoint/gpio2_io_o] [get_bd_pins sample_and_hold_0/dac_manual_setpoint_en]
+  # The
   create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 servo_trigger
   set_property -dict [list CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO_WIDTH {1} \
     CONFIG.C_ALL_OUTPUTS {1} CONFIG.C_DOUT_DEFAULT {0x00000000} \
@@ -190,7 +197,7 @@ create_bd_design "system"
   connect_bd_net [get_bd_pins e1_mux/sync_levels] [get_bd_pins e1_status/In0]
   connect_bd_net [get_bd_pins servo_gpio/gpio_io_o] [get_bd_pins e1_status/In1]
   connect_bd_net [get_bd_pins e1_status/dout] [get_bd_pins servo_gpio/gpio2_io_i]
-  foreach {index cell} {00 servo_gains 01 servo_setpoint 02 servo_trigger 03 servo_gpio} {
+  foreach {index cell} {00 servo_gains 01 servo_setpoint 02 servo_trigger 03 servo_gpio 04 dac_manual_setpoint} {
     connect_bd_intf_net [get_bd_intf_pins ps7_0_axi_periph/M${index}_AXI] [get_bd_intf_pins $cell/S_AXI]
     connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins ps7_0_axi_periph/M${index}_ACLK] [get_bd_pins $cell/s_axi_aclk]
     connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] [get_bd_pins ps7_0_axi_periph/M${index}_ARESETN] [get_bd_pins $cell/s_axi_aresetn]
@@ -205,14 +212,20 @@ create_bd_design "system"
   }
   connect_bd_net [get_bd_pins adc_a/Dout] [get_bd_pins sample_and_hold_0/data_in]
   create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 dac_padding
-  set_property -dict [list CONFIG.CONST_WIDTH {2} CONFIG.CONST_VAL {0}] [get_bd_cells dac_padding]
+set_property -dict [list CONFIG.CONST_WIDTH {2} CONFIG.CONST_VAL {0}] \
+  [get_bd_cells dac_padding]
+
   create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 dac_channels
-  set_property -dict [list CONFIG.NUM_PORTS {3} CONFIG.IN0_WIDTH {14} \
-    CONFIG.IN1_WIDTH {2} CONFIG.IN2_WIDTH {16}] [get_bd_cells dac_channels]
-  connect_bd_net [get_bd_pins sample_and_hold_0/data_out] [get_bd_pins dac_channels/In0]
-  # DAC consumes only the low 14 bits of each 16-bit channel word.
-  connect_bd_net [get_bd_pins dac_padding/dout] [get_bd_pins dac_channels/In1]
-  connect_bd_net [get_bd_pins adc_b/Dout] [get_bd_pins dac_channels/In2]
+  set_property -dict [list CONFIG.NUM_PORTS {4} \
+  CONFIG.IN0_WIDTH {14} CONFIG.IN1_WIDTH {2} \
+  CONFIG.IN2_WIDTH {14} CONFIG.IN3_WIDTH {2}] \
+  [get_bd_cells dac_channels]
+
+  connect_bd_net [get_bd_pins sample_and_hold_0/data_out] \
+  [get_bd_pins dac_channels/In0] [get_bd_pins dac_channels/In2]
+
+  connect_bd_net [get_bd_pins dac_padding/dout] \
+  [get_bd_pins dac_channels/In1] [get_bd_pins dac_channels/In3]
   connect_bd_net [get_bd_pins dac_channels/dout] [get_bd_pins axis_clock_converter_0/s_axis_tdata]
   connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] [get_bd_pins axis_clock_converter_0/s_axis_tvalid]
   # Source runs at 125 MS/s; the 250 MHz DAC sink is permanently ready.
@@ -251,6 +264,9 @@ assign_bd_address -offset 0x40030000 -range 0x00010000 -target_address_space [ge
 assign_bd_address -offset 0x40040000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs servo_trigger/S_AXI/Reg] -force
 
 assign_bd_address -offset 0x40050000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs servo_gpio/S_AXI/Reg] -force
+
+assign_bd_address -offset 0x40060000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs dac_manual_setpoint/S_AXI/Reg] -force
+
 
 # The board supplies the ADC oscillator; unused FPGA encode outputs stay low.
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 adc_encode_idle

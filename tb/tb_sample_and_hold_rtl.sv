@@ -9,7 +9,7 @@ module tb_sample_and_hold_rtl;
   reg signed [13:0] data_in = 0, setpoint = 0;
   reg signed [15:0] Kp = 0, Ki = 0;
   wire signed [13:0] data_out;
-  sample_and_hold dut(.*);
+  sample_and_hold dut(.dac_manual_setpoint(14'sd0), .dac_manual_setpoint_en(1'b0), .*);
   integer errors = 0;
   longint saved_i;
   integer saved_dac, expected_dac;

@@ -12,6 +12,8 @@ module sample_and_hold_wrapper #(
   input wire signed [GAIN_WIDTH-1:0] Kp,
   input wire signed [GAIN_WIDTH-1:0] Ki,
   input wire signed [DATA_WIDTH-1:0] setpoint,
+  input wire signed [DATA_WIDTH-1:0] dac_manual_setpoint,
+  input wire dac_manual_setpoint_en,
   output wire signed [DATA_WIDTH-1:0] data_out
 );
 
@@ -29,6 +31,8 @@ module sample_and_hold_wrapper #(
     .Kp(Kp),
     .Ki(Ki),
     .setpoint(setpoint),
+    .dac_manual_setpoint(dac_manual_setpoint),
+    .dac_manual_setpoint_en(dac_manual_setpoint_en),
     .data_out(data_out)
   );
 
