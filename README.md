@@ -33,6 +33,14 @@ The optional scope plots use Matplotlib: `python3 scripts/plot_sample_and_hold_t
 commands, and `tb/` the RTL testbenches. The required ADC interface is vendored in
 `extern/red-pitaya-notes/cores/`; retain its accompanying MIT license.
 
+## Setpoint sequencer and servo monitor
+
+A trigger edge on an E1 pin can play a table of up to 8192 setpoints into the PI
+controller (pulse shaping), and a read-only register pair shows IN1, IN2, OUT1 and the
+setpoint in use. The sequencer is disabled after loading, so the servo behaves as before
+until it is armed. Registers, upgrade steps and examples:
+[docs/setpoint_sequencer_and_monitor.md](docs/setpoint_sequencer_and_monitor.md).
+
 ## Trigger polarity and wiring readback
 
 ```python

@@ -23,7 +23,7 @@ create_project sample_and_hold_rtl $build_dir -part $fpga_part -force
 add_files -norecurse $project_root/extern/red-pitaya-notes/cores/axis_red_pitaya_adc.v
 add_files -norecurse $project_root/src/axis_red_pitaya_dac.v
 
-foreach source {sample_and_hold.sv sample_and_hold_wrapper.v pmod_sync.v gpio_input_mux.v} {
+foreach source {sample_and_hold.sv sample_and_hold_wrapper.v pmod_sync.v gpio_input_mux.v setpoint_sequencer.v} {
     add_files -norecurse [file join $project_root src $source]
 }
 
@@ -136,7 +136,7 @@ create_bd_design "system"
 
   # Create instance: ps7_0_axi_periph, and set properties
   set ps7_0_axi_periph [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 ps7_0_axi_periph ]
-  set_property CONFIG.NUM_MI {5} $ps7_0_axi_periph
+  set_property CONFIG.NUM_MI {9} $ps7_0_axi_periph
 
   # GPIO outputs and controller share clk_out1 (125 MHz): direct synchronous wiring.
   # Keep these on the same clock; the external E1 inputs need synchronization.
@@ -174,7 +174,45 @@ create_bd_design "system"
   connect_bd_net [get_bd_pins servo_setpoint/gpio2_io_o] [get_bd_pins sample_and_hold_0/integrator_reset]
   connect_bd_net [get_bd_pins dac_manual_setpoint/gpio_io_o] [get_bd_pins sample_and_hold_0/dac_manual_setpoint]
   connect_bd_net [get_bd_pins dac_manual_setpoint/gpio2_io_o] [get_bd_pins sample_and_hold_0/dac_manual_setpoint_en]
-  # The
+  # Setpoint sequencer: hardware playback of a BRAM setpoint table on an E1 trigger edge
+  # (pulse shaping). Idle unless seq_ctrl bit 0 is set; then setpoint_ext_en overrides the
+  # register setpoint while a table plays. See src/setpoint_sequencer.v for the bit map.
+  create_bd_cell -type module -reference setpoint_sequencer seq_0
+  connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins seq_0/clk]
+  connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] [get_bd_pins seq_0/rst_n]
+  connect_bd_net [get_bd_pins e1_mux/sync_levels] [get_bd_pins seq_0/e1_sync]
+  connect_bd_net [get_bd_pins seq_0/setpoint_out] [get_bd_pins sample_and_hold_0/setpoint_ext]
+  connect_bd_net [get_bd_pins seq_0/active] [get_bd_pins sample_and_hold_0/setpoint_ext_en]
+  create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 seq_ctrl
+  set_property -dict [list CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO_WIDTH {32} CONFIG.C_ALL_OUTPUTS {1} CONFIG.C_GPIO2_WIDTH {32} CONFIG.C_ALL_OUTPUTS_2 {1} CONFIG.C_DOUT_DEFAULT {0x00000000} CONFIG.C_DOUT_DEFAULT_2 {0x00000001}] [get_bd_cells seq_ctrl]
+  connect_bd_net [get_bd_pins seq_ctrl/gpio_io_o] [get_bd_pins seq_0/ctrl]
+  connect_bd_net [get_bd_pins seq_ctrl/gpio2_io_o] [get_bd_pins seq_0/divider]
+  create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 seq_status
+  set_property -dict [list CONFIG.C_GPIO_WIDTH {32} CONFIG.C_ALL_INPUTS {1}] [get_bd_cells seq_status]
+  connect_bd_net [get_bd_pins seq_0/status] [get_bd_pins seq_status/gpio_io_i]
+  # 8192 x 32-bit table (bits 13:0 = setpoint counts). The PS writes it through the BRAM
+  # controller (port A); the sequencer reads port B (byte addressed, one-clock latency).
+  create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 seq_bram_ctrl
+  set_property -dict [list CONFIG.SINGLE_PORT_BRAM {1} CONFIG.DATA_WIDTH {32} CONFIG.ECC_TYPE {0}] [get_bd_cells seq_bram_ctrl]
+  create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 seq_bram
+  set_property -dict [list CONFIG.Memory_Type {True_Dual_Port_RAM} CONFIG.use_bram_block {BRAM_Controller} CONFIG.Enable_B {Use_ENB_Pin} CONFIG.Write_Width_A {32} CONFIG.Read_Width_A {32} CONFIG.Write_Width_B {32} CONFIG.Read_Width_B {32} CONFIG.Write_Depth_A {8192} CONFIG.Register_PortA_Output_of_Memory_Primitives {false} CONFIG.Register_PortB_Output_of_Memory_Primitives {false} CONFIG.EN_SAFETY_CKT {false}] [get_bd_cells seq_bram]
+  connect_bd_intf_net [get_bd_intf_pins seq_bram_ctrl/BRAM_PORTA] [get_bd_intf_pins seq_bram/BRAM_PORTA]
+  connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins seq_bram/clkb]
+  connect_bd_net [get_bd_pins seq_0/bram_addr] [get_bd_pins seq_bram/addrb]
+  connect_bd_net [get_bd_pins seq_bram/doutb] [get_bd_pins seq_0/bram_dout]
+  connect_bd_net [get_bd_pins seq_0/bram_en] [get_bd_pins seq_bram/enb]
+  foreach {name width} {seq_bram_zero32 32 seq_bram_zero4 4 seq_bram_zero1 1} {
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 $name
+    set_property -dict [list CONFIG.CONST_WIDTH $width CONFIG.CONST_VAL {0}] [get_bd_cells $name]
+  }
+  connect_bd_net [get_bd_pins seq_bram_zero32/dout] [get_bd_pins seq_bram/dinb]
+  connect_bd_net [get_bd_pins seq_bram_zero4/dout] [get_bd_pins seq_bram/web]
+  connect_bd_net [get_bd_pins seq_bram_zero1/dout] [get_bd_pins seq_bram/rstb]
+  # Monitor (read-only snapshot for a slow software scope):
+  #   ch1 = IN1 counts in bits 13:0, IN2 counts in bits 29:16
+  #   ch2 = OUT1 (DAC command) in bits 13:0, effective setpoint in bits 29:16
+  create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 servo_monitor
+  set_property -dict [list CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO_WIDTH {32} CONFIG.C_ALL_INPUTS {1}     CONFIG.C_GPIO2_WIDTH {32} CONFIG.C_ALL_INPUTS_2 {1}] [get_bd_cells servo_monitor]
   create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 servo_trigger
   set_property -dict [list CONFIG.C_IS_DUAL {1} CONFIG.C_GPIO_WIDTH {1} \
     CONFIG.C_ALL_OUTPUTS {1} CONFIG.C_DOUT_DEFAULT {0x00000000} \
@@ -197,14 +235,16 @@ create_bd_design "system"
   connect_bd_net [get_bd_pins e1_mux/sync_levels] [get_bd_pins e1_status/In0]
   connect_bd_net [get_bd_pins servo_gpio/gpio_io_o] [get_bd_pins e1_status/In1]
   connect_bd_net [get_bd_pins e1_status/dout] [get_bd_pins servo_gpio/gpio2_io_i]
-  foreach {index cell} {00 servo_gains 01 servo_setpoint 02 servo_trigger 03 servo_gpio 04 dac_manual_setpoint} {
+  foreach {index cell} {00 servo_gains 01 servo_setpoint 02 servo_trigger 03 servo_gpio 04 dac_manual_setpoint
+                        05 seq_ctrl 06 servo_monitor 07 seq_status 08 seq_bram_ctrl} {
     connect_bd_intf_net [get_bd_intf_pins ps7_0_axi_periph/M${index}_AXI] [get_bd_intf_pins $cell/S_AXI]
     connect_bd_net [get_bd_pins clk_wiz_0/clk_out1] [get_bd_pins ps7_0_axi_periph/M${index}_ACLK] [get_bd_pins $cell/s_axi_aclk]
     connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] [get_bd_pins ps7_0_axi_periph/M${index}_ARESETN] [get_bd_pins $cell/s_axi_aresetn]
   }
 
-  # ADC A is a signed 14-bit sample in bits 13:0. B remains a passthrough.
-  foreach {name from to width} {adc_a 13 0 14 adc_b 31 16 16} {
+  # ADC A is a signed 14-bit sample in bits 13:0, ADC B in bits 29:16 (31:30 are sign
+  # copies). B is only monitored (free input).
+  foreach {name from to width} {adc_a 13 0 14 adc_b 29 16 14} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 $name
     set_property -dict [list CONFIG.DIN_WIDTH {32} CONFIG.DIN_FROM $from \
       CONFIG.DIN_TO $to CONFIG.DOUT_WIDTH $width] [get_bd_cells $name]
@@ -214,6 +254,18 @@ create_bd_design "system"
   create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 dac_padding
 set_property -dict [list CONFIG.CONST_WIDTH {2} CONFIG.CONST_VAL {0}] \
   [get_bd_cells dac_padding]
+
+  # Monitor words: {pad2, IN2[13:0], pad2, IN1[13:0]} and {pad2, setpoint_eff[13:0], pad2, OUT1[13:0]}
+  foreach {name lo hi} {mon_inputs adc_a/Dout adc_b/Dout
+                        mon_outputs sample_and_hold_0/data_out sample_and_hold_0/setpoint_mon} {
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 $name
+    set_property -dict [list CONFIG.NUM_PORTS {4} CONFIG.IN0_WIDTH {14} CONFIG.IN1_WIDTH {2}       CONFIG.IN2_WIDTH {14} CONFIG.IN3_WIDTH {2}] [get_bd_cells $name]
+    connect_bd_net [get_bd_pins $lo] [get_bd_pins $name/In0]
+    connect_bd_net [get_bd_pins $hi] [get_bd_pins $name/In2]
+    connect_bd_net [get_bd_pins dac_padding/dout] [get_bd_pins $name/In1] [get_bd_pins $name/In3]
+  }
+  connect_bd_net [get_bd_pins mon_inputs/dout] [get_bd_pins servo_monitor/gpio_io_i]
+  connect_bd_net [get_bd_pins mon_outputs/dout] [get_bd_pins servo_monitor/gpio2_io_i]
 
   create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 dac_channels
   set_property -dict [list CONFIG.NUM_PORTS {4} \
@@ -266,6 +318,14 @@ assign_bd_address -offset 0x40040000 -range 0x00010000 -target_address_space [ge
 assign_bd_address -offset 0x40050000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs servo_gpio/S_AXI/Reg] -force
 
 assign_bd_address -offset 0x40060000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs dac_manual_setpoint/S_AXI/Reg] -force
+
+assign_bd_address -offset 0x40070000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs seq_ctrl/S_AXI/Reg] -force
+
+assign_bd_address -offset 0x40080000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs servo_monitor/S_AXI/Reg] -force
+
+assign_bd_address -offset 0x40090000 -range 0x00010000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs seq_status/S_AXI/Reg] -force
+
+assign_bd_address -offset 0x40100000 -range 0x00008000 -target_address_space [get_bd_addr_spaces processing_system7_0/Data] [get_bd_addr_segs seq_bram_ctrl/S_AXI/Mem0] -force
 
 
 # The board supplies the ADC oscillator; unused FPGA encode outputs stay low.

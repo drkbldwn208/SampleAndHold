@@ -14,6 +14,9 @@ module sample_and_hold_wrapper #(
   input wire signed [DATA_WIDTH-1:0] setpoint,
   input wire signed [DATA_WIDTH-1:0] dac_manual_setpoint,
   input wire dac_manual_setpoint_en,
+  input wire signed [DATA_WIDTH-1:0] setpoint_ext,
+  input wire setpoint_ext_en,
+  output wire signed [DATA_WIDTH-1:0] setpoint_mon,
   output wire signed [DATA_WIDTH-1:0] data_out
 );
 
@@ -33,6 +36,9 @@ module sample_and_hold_wrapper #(
     .setpoint(setpoint),
     .dac_manual_setpoint(dac_manual_setpoint),
     .dac_manual_setpoint_en(dac_manual_setpoint_en),
+    .setpoint_ext(setpoint_ext),
+    .setpoint_ext_en(setpoint_ext_en),
+    .setpoint_mon(setpoint_mon),
     .data_out(data_out)
   );
 
