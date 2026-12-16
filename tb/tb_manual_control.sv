@@ -9,7 +9,7 @@ module tb_manual_control;
   reg signed [15:0] Kp = 0, Ki = 0;
   wire signed [13:0] data_out;
   wire signed [36:0] integral_state = dut.sample_and_hold_inst.integrator;
-  sample_and_hold_wrapper dut(.*);
+  sample_and_hold_wrapper dut(.setpoint_ext(14'sd0), .setpoint_ext_en(1'b0), .setpoint_mon(), .*);
   longint saved_i;
   integer saved_dac, expected_dac;
 

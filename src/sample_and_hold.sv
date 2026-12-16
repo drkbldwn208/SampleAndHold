@@ -14,8 +14,16 @@ module sample_and_hold #(
   input wire signed [DATA_WIDTH-1:0] setpoint,
   input wire signed [DATA_WIDTH-1:0] dac_manual_setpoint,
   input wire dac_manual_setpoint_en,
+  // External setpoint override (setpoint sequencer): with setpoint_ext_en = 1 the error
+  // uses setpoint_ext instead of the register setpoint. setpoint_mon shows the one in use.
+  input wire signed [DATA_WIDTH-1:0] setpoint_ext,
+  input wire setpoint_ext_en,
+  output wire signed [DATA_WIDTH-1:0] setpoint_mon,
   output reg signed [DATA_WIDTH-1:0] data_out
 );
+
+  wire signed [DATA_WIDTH-1:0] setpoint_eff = setpoint_ext_en ? setpoint_ext : setpoint;
+  assign setpoint_mon = setpoint_eff;
 
   reg signed [DATA_WIDTH-1:0] delay [DELAY_DEPTH-1:0];
   reg signed [DATA_WIDTH:0] error;
@@ -64,7 +72,7 @@ module sample_and_hold #(
         hold_value <= delay[DELAY_DEPTH-1];
         data_out <= delay[DELAY_DEPTH-1];
       end
-      error <= data_in - setpoint;
+      error <= data_in - setpoint_eff;
       // Integral update path - delay to allow for proper clamping and anti-windup. 5 clocks total. 
       integral_step <= Ki * error;
       integral_step_delayed <= integral_step;

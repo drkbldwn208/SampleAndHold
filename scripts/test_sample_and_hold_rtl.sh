@@ -8,7 +8,9 @@ cd "$project_root/build/rtl_sim"
 xvlog --sv "$project_root/src/sample_and_hold.sv" \
     "$project_root/tb/tb_sample_and_hold_rtl.sv" \
     "$project_root/tb/tb_sample_and_hold_laser.sv" \
-    "$project_root/tb/tb_manual_control.sv" \
+    "$project_root/tb/tb_manual_control.sv"     "$project_root/tb/tb_setpoint_ext.sv" \
+    "$project_root/src/setpoint_sequencer.v" \
+    "$project_root/tb/tb_setpoint_sequencer.sv" \
     "$project_root/src/sample_and_hold_wrapper.v" \
     "$project_root/src/pmod_sync.v" \
     "$project_root/tb/tb_trigger_control.sv" \
@@ -19,7 +21,15 @@ xelab tb_sample_and_hold_laser -s laser_tests --timescale 1ns/1ps > elaborate_la
 xelab tb_trigger_control -s trigger_tests --timescale 1ns/1ps > elaborate_trigger.log 2>&1
 xelab tb_gpio_input_mux -s gpio_mux_tests --timescale 1ns/1ps > elaborate_gpio_mux.log 2>&1
 xelab tb_manual_control -s manual_tests --timescale 1ns/1ps > elaborate_manual.log 2>&1
+xelab tb_setpoint_ext -s setpoint_ext_tests --timescale 1ns/1ps > elaborate_setpoint_ext.log 2>&1
+xelab tb_setpoint_sequencer -s sequencer_tests --timescale 1ns/1ps > elaborate_sequencer.log 2>&1
 status=0
+xsim setpoint_ext_tests -runall > setpoint_ext.log 2>&1 || status=1
+grep -E 'PASS:|FAIL:|Fatal:' setpoint_ext.log || true
+grep -q '^PASS: SETPOINT_EXT' setpoint_ext.log || status=1
+xsim sequencer_tests -runall > sequencer.log 2>&1 || status=1
+grep -E 'PASS:|FAIL:|Fatal:' sequencer.log || true
+grep -q '^PASS: SEQUENCER' sequencer.log || status=1
 xsim manual_tests -runall > manual.log 2>&1 || status=1
 grep -E 'PASS:|FAIL:|Fatal:' manual.log || true
 grep -q '^PASS: MANUAL' manual.log || status=1
